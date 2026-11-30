@@ -114,6 +114,7 @@ internal class ScrollProxy(private val screenBottomInset: (Double) -> Double = {
     private val sync = ScrollSync()
     private var scrollContent: ((Double) -> Double)? = null
     private var attachment: Attachment? = null
+    private var reverseMaxOffsetY: Double? = null
 
     /** Set while we change the offset/size ourselves, so the change is not fed back to Compose. */
     private var adjusting = false
@@ -168,10 +169,14 @@ internal class ScrollProxy(private val screenBottomInset: (Double) -> Double = {
         return exclusions.values.none { it.contains(start) }
     }
 
-    override fun attach(background: Color, scrollBy: (Double) -> Double): NativeScrollAttachment {
+    override fun attach(
+        background: Color,
+        reverseLayout: Boolean,
+        scrollBy: (Double) -> Double,
+    ): NativeScrollAttachment {
         attachment?.detach()
         scrollView.backgroundColor = background.toUIColor()
-        val newAttachment = Attachment()
+        val newAttachment = Attachment(reverseLayout)
         attachment = newAttachment
         scrollContent = scrollBy
         sync.reset()
@@ -181,19 +186,25 @@ internal class ScrollProxy(private val screenBottomInset: (Double) -> Double = {
         return newAttachment
     }
 
-    private inner class Attachment : NativeScrollAttachment {
+    private inner class Attachment(val reverseLayout: Boolean) : NativeScrollAttachment {
         override fun onContentLayout(layout: ContentLayout) {
             if (attachment !== this) return
             val nativeIdle = !scrollView.isDragging() && !scrollView.isDecelerating() &&
                 !scrollView.isTracking() && !nativeAnimating
-            sync.onContentLayout(layout, nativeIdle, insetTop)?.let(::setNativeOffset)
-            updateContentSize()
+            val offset = sync.onContentLayout(layout, nativeIdle, insetTop)
+            if (reverseLayout) {
+                updateContentSize(logicalOffset = offset?.plus(insetTop))
+            } else {
+                offset?.let(::setNativeOffset)
+                updateContentSize()
+            }
             pinToViewport()
         }
 
         override fun detach() {
             if (attachment !== this) return
             attachment = null
+            reverseMaxOffsetY = null
             scrollContent = null
             sync.reset()
             scrollView.scrollEnabled = false
@@ -220,7 +231,8 @@ internal class ScrollProxy(private val screenBottomInset: (Double) -> Double = {
     /** UIKit (pan, deceleration, bounce, scroll-to-top) moved: make Compose follow. */
     private fun followNativeOffset() {
         val scrollBy = scrollContent ?: return
-        val delta = sync.deltaForNativeOffset(nativeOffsetY, insetTop)
+        val offset = reverseMaxOffsetY?.let { it - nativeOffsetY - insetTop } ?: nativeOffsetY
+        val delta = sync.deltaForNativeOffset(offset, insetTop)
         if (delta == 0.0) return
         scrollBy(delta)
         sync.onDispatched(delta)
@@ -236,22 +248,35 @@ internal class ScrollProxy(private val screenBottomInset: (Double) -> Double = {
         }
     }
 
-    private fun updateContentSize() {
+    private fun updateContentSize(logicalOffset: Double? = null) {
         val viewport = viewportHeight
         if (viewport <= 0.0) return
+        val reverseLayout = attachment?.reverseLayout == true
         val height = if (attachment == null) {
             // Nothing scrolls: content exactly fills the area between the bars.
             maxOf(0.0, viewport - insetTop - insetBottom)
         } else {
-            sync.contentHeight(viewport, insetTop, insetBottom, contentHeight)
+            sync.contentHeight(viewport, insetTop, insetBottom, contentHeight, growInChunks = reverseLayout)
         }
-        if (abs(height - contentHeight) <= OFFSET_TOLERANCE) return
-        val width = scrollView.bounds.useContents { size.width }
-        adjusting = true
-        try {
-            scrollView.setContentSize(CGSizeMake(width, height))
-        } finally {
-            adjusting = false
+        // Preserve the distance from the bottom when a reversed list discovers its full height.
+        val oldMaxY = reverseMaxOffsetY
+        val distanceFromBottom = logicalOffset ?: oldMaxY?.let { it - nativeOffsetY } ?: 0.0
+        val sizeChanged = abs(height - contentHeight) > OFFSET_TOLERANCE
+        if (sizeChanged) {
+            val width = scrollView.bounds.useContents { size.width }
+            adjusting = true
+            try {
+                scrollView.setContentSize(CGSizeMake(width, height))
+            } finally {
+                adjusting = false
+            }
+        }
+        if (reverseLayout) {
+            val maxY = ScrollSync.maxOffsetY(contentHeight, viewport, insetTop, insetBottom)
+            reverseMaxOffsetY = maxY
+            if (logicalOffset != null || oldMaxY != maxY || sizeChanged) {
+                setNativeOffset(maxY - distanceFromBottom)
+            }
         }
     }
 

@@ -107,9 +107,19 @@ internal class ScrollSync {
      * While the end is not laid out the remaining length is unknown, so keep plenty of room
      * (only growing, to not clamp a running deceleration).
      */
-    fun contentHeight(viewport: Double, topInset: Double, bottomInset: Double, currentHeight: Double): Double {
-        val end = endOffset ?: return max(currentHeight, contentOffset + viewport * 3)
-        return max(0.0, end + viewport - topInset - bottomInset)
+    fun contentHeight(
+        viewport: Double,
+        topInset: Double,
+        bottomInset: Double,
+        currentHeight: Double,
+        growInChunks: Boolean = false,
+    ): Double {
+        val end = endOffset
+        if (end != null) return max(0.0, end + viewport - topInset - bottomInset)
+
+        val estimatedEnd = currentHeight - viewport + topInset + bottomInset
+        if (growInChunks && estimatedEnd - contentOffset > viewport) return currentHeight
+        return max(currentHeight, contentOffset + viewport * 3)
     }
 
     companion object {
