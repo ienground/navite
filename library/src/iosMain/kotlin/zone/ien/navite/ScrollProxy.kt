@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.readValue
 import kotlinx.cinterop.useContents
+import kotlinx.coroutines.Job
 import platform.CoreGraphics.CGPointMake
 import platform.CoreGraphics.CGRectMake
 import platform.CoreGraphics.CGRectZero
@@ -132,7 +133,12 @@ internal class ScrollProxy(private val screenBottomInset: (Double) -> Double = {
             updateInsets()
         }
 
+        override fun scrollViewWillBeginDragging(scrollView: UIScrollView) {
+            attachment?.cancelScrollToEnd()
+        }
+
         override fun scrollViewShouldScrollToTop(scrollView: UIScrollView): Boolean {
+            if (attachment?.startScrollToEnd() == true) return false
             nativeAnimating = true
             return true
         }
@@ -172,11 +178,12 @@ internal class ScrollProxy(private val screenBottomInset: (Double) -> Double = {
     override fun attach(
         background: Color,
         reverseLayout: Boolean,
+        scrollToEnd: (() -> Job)?,
         scrollBy: (Double) -> Double,
     ): NativeScrollAttachment {
         attachment?.detach()
         scrollView.backgroundColor = background.toUIColor()
-        val newAttachment = Attachment(reverseLayout)
+        val newAttachment = Attachment(reverseLayout, scrollToEnd)
         attachment = newAttachment
         scrollContent = scrollBy
         sync.reset()
@@ -186,7 +193,26 @@ internal class ScrollProxy(private val screenBottomInset: (Double) -> Double = {
         return newAttachment
     }
 
-    private inner class Attachment(val reverseLayout: Boolean) : NativeScrollAttachment {
+    private inner class Attachment(
+        val reverseLayout: Boolean,
+        private val scrollToEnd: (() -> Job)?,
+    ) : NativeScrollAttachment {
+        private var scrollToEndJob: Job? = null
+
+        fun startScrollToEnd(): Boolean {
+            val start = scrollToEnd ?: return false
+            if (scrollToEndJob?.isActive != true) {
+                if (scrollView.isDecelerating()) scrollView.stopScrollingAndZooming()
+                scrollToEndJob = start()
+            }
+            return true
+        }
+
+        fun cancelScrollToEnd() {
+            scrollToEndJob?.cancel()
+            scrollToEndJob = null
+        }
+
         override fun onContentLayout(layout: ContentLayout) {
             if (attachment !== this) return
             val nativeIdle = !scrollView.isDragging() && !scrollView.isDecelerating() &&
@@ -204,6 +230,7 @@ internal class ScrollProxy(private val screenBottomInset: (Double) -> Double = {
         override fun detach() {
             if (attachment !== this) return
             attachment = null
+            cancelScrollToEnd()
             reverseMaxOffsetY = null
             scrollContent = null
             sync.reset()
