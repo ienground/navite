@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -113,7 +114,7 @@ private val LocalNativeScrollContentOwner = staticCompositionLocalOf<NativeScrol
  */
 @Composable
 public fun rememberNativeScroll(state: LazyListState, background: Color = Color.Unspecified): NativeScroll =
-    rememberNativeScroll(state, background) { state.snapshot() }
+    rememberNativeScroll(state, background, reverseLayout = { state.layoutInfo.reverseLayout }) { state.snapshot() }
 
 /** [ScrollState] variant, for `Modifier.verticalScroll`. See the [LazyListState] overload. */
 @Composable
@@ -147,14 +148,16 @@ private val ZeroPadding = PaddingValues(0.dp)
 private fun rememberNativeScroll(
     state: androidx.compose.foundation.gestures.ScrollableState,
     background: Color,
+    reverseLayout: () -> Boolean = { false },
     snapshot: () -> ScrollSnapshot,
 ): NativeScroll {
     val host = LocalNativeScrollHost.current
     val density = LocalDensity.current.density
 
     if (host != null) {
-        LaunchedEffect(host, state, density, background) {
-            val attachment = host.attach(background) { deltaDp ->
+        val reversed by remember(state) { derivedStateOf(reverseLayout) }
+        LaunchedEffect(host, state, density, background, reversed) {
+            val attachment = host.attach(background, reverseLayout = reversed) { deltaDp ->
                 state.dispatchRawDelta((deltaDp * density).toFloat()) / density.toDouble()
             }
             try {
@@ -243,8 +246,9 @@ internal interface NativeScrollHost {
     /**
      * [scrollBy] scrolls the content by a delta in dp and returns the consumed dp.
      * [background] fills the overscroll area ([Color.Unspecified]: platform default).
+     * [reverseLayout] places the logical start of the list at the native bottom.
      */
-    fun attach(background: Color, scrollBy: (Double) -> Double): NativeScrollAttachment
+    fun attach(background: Color, reverseLayout: Boolean = false, scrollBy: (Double) -> Double): NativeScrollAttachment
 
     /** Area (in dp, relative to the screen's Compose root) where the native scroll must not start; null removes it. */
     fun setExclusion(owner: Any, area: Rect?)

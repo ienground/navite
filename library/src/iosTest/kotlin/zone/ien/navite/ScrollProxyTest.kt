@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -88,6 +90,53 @@ class ScrollProxyTest {
         attachment.detach()
         assertEquals(0.0, proxy.overscrollOffset, 0.01)
     }
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun reversedListFollowsNativeOffsetFromTheBottomInBothDirections() = runComposeUiTest {
+        val proxy = ScrollProxy()
+        val state = LazyListState()
+        val itemCount = 50
+        runOnUiThread {
+            proxy.scrollView.setFrame(CGRectMake(0.0, 0.0, 320.0, 300.0))
+        }
+        setContent {
+            CompositionLocalProvider(LocalNativeScrollHost provides proxy) {
+                val scroll = rememberNativeScroll(state)
+                LazyColumn(
+                    modifier = Modifier.size(320.dp, 300.dp),
+                    state = state,
+                    reverseLayout = true,
+                    userScrollEnabled = scroll.userScrollEnabled,
+                ) {
+                    items(itemCount, key = { it }) { index ->
+                        Box(Modifier.height((48 + index % 3 * 8).dp).testTag("row-$index"))
+                    }
+                }
+            }
+        }
+        val bottom = runOnIdle {
+            proxy.scrollView.contentOffset.useContents { y }.also { assertTrue(it > 0) }
+        }
+        val start = onNodeWithTag("row-0").getUnclippedBoundsInRoot().top
+        runOnIdle { proxy.scrollView.setContentOffset(CGPointMake(0.0, bottom - 24.0), animated = false) }
+        assertEquals(start + 24.dp, onNodeWithTag("row-0").getUnclippedBoundsInRoot().top)
+        runOnIdle { proxy.scrollView.setContentOffset(CGPointMake(0.0, bottom), animated = false) }
+        assertEquals(start, onNodeWithTag("row-0").getUnclippedBoundsInRoot().top)
+
+        runOnIdle { state.requestScrollToItem(itemCount - 1) }
+        runOnIdle {
+            assertFalse(state.canScrollForward)
+            assertEquals(0.0, proxy.scrollView.contentOffset.useContents { y }, 1.0)
+        }
+        runOnIdle { state.requestScrollToItem(0) }
+        runOnIdle {
+            assertFalse(state.canScrollBackward)
+            val maximum = proxy.scrollView.contentSize.useContents { height } -
+                proxy.scrollView.bounds.useContents { size.height }
+            assertEquals(maximum, proxy.scrollView.contentOffset.useContents { y }, 1.0)
+        }
+    }
+
     @OptIn(ExperimentalTestApi::class)
     @Test
     fun sharedContentMovesWithoutPerScreenModifierAndKeepsBottomBarFixed() = runComposeUiTest {
