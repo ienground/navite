@@ -1,6 +1,7 @@
 package zone.ien.navite
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -29,6 +30,8 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 /**
  * How a screen's primary vertical scroll container has to be configured on the current platform.
@@ -114,7 +117,20 @@ private val LocalNativeScrollContentOwner = staticCompositionLocalOf<NativeScrol
  */
 @Composable
 public fun rememberNativeScroll(state: LazyListState, background: Color = Color.Unspecified): NativeScroll =
-    rememberNativeScroll(state, background, reverseLayout = { state.layoutInfo.reverseLayout }) { state.snapshot() }
+    rememberNativeScroll(
+        state = state,
+        background = background,
+        reverseLayout = { state.layoutInfo.reverseLayout },
+        animateScrollToEnd = {
+            val lastIndex = state.layoutInfo.totalItemsCount - 1
+            if (lastIndex >= 0 && state.canScrollForward) {
+                state.animateScrollToItem(lastIndex)
+                state.snapshot().remainingPx?.let { remaining ->
+                    if (remaining > 0f) state.animateScrollBy(remaining)
+                }
+            }
+        },
+    ) { state.snapshot() }
 
 /** [ScrollState] variant, for `Modifier.verticalScroll`. See the [LazyListState] overload. */
 @Composable
@@ -149,6 +165,7 @@ private fun rememberNativeScroll(
     state: androidx.compose.foundation.gestures.ScrollableState,
     background: Color,
     reverseLayout: () -> Boolean = { false },
+    animateScrollToEnd: (suspend () -> Unit)? = null,
     snapshot: () -> ScrollSnapshot,
 ): NativeScroll {
     val host = LocalNativeScrollHost.current
@@ -157,7 +174,10 @@ private fun rememberNativeScroll(
     if (host != null) {
         val reversed by remember(state) { derivedStateOf(reverseLayout) }
         LaunchedEffect(host, state, density, background, reversed) {
-            val attachment = host.attach(background, reverseLayout = reversed) { deltaDp ->
+            val scrollToEnd = animateScrollToEnd?.takeIf { reversed }?.let { animate ->
+                { launch { animate() } }
+            }
+            val attachment = host.attach(background, reverseLayout = reversed, scrollToEnd = scrollToEnd) { deltaDp ->
                 state.dispatchRawDelta((deltaDp * density).toFloat()) / density.toDouble()
             }
             try {
@@ -247,8 +267,14 @@ internal interface NativeScrollHost {
      * [scrollBy] scrolls the content by a delta in dp and returns the consumed dp.
      * [background] fills the overscroll area ([Color.Unspecified]: platform default).
      * [reverseLayout] places the logical start of the list at the native bottom.
+     * [scrollToEnd] starts a cancellable scroll to the logical end when it is the native top.
      */
-    fun attach(background: Color, reverseLayout: Boolean = false, scrollBy: (Double) -> Double): NativeScrollAttachment
+    fun attach(
+        background: Color,
+        reverseLayout: Boolean = false,
+        scrollToEnd: (() -> Job)? = null,
+        scrollBy: (Double) -> Double,
+    ): NativeScrollAttachment
 
     /** Area (in dp, relative to the screen's Compose root) where the native scroll must not start; null removes it. */
     fun setExclusion(owner: Any, area: Rect?)

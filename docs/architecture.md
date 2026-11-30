@@ -236,7 +236,7 @@ iOS에서는 탑바 전체가 시스템 `UINavigationBar`다. Compose는 바 아
   - Compose 뷰(`ComposeUIViewController.view`)는 proxy의 subview로 두고 viewport에 고정한다. 고무줄 overscroll 중에만 가장자리에 붙여 함께 움직인다.
 - **스크롤 처리**
   - 세로 스크롤 제스처와 물리 동작(감속, 바운스, 상태 바 탭)은 proxy가 처리한다. 화면의 주 리스트는 `userScrollEnabled = false`로 두고, proxy offset을 delta로 받아 `dispatchRawDelta`로 따라간다.
-  - `LazyColumn(reverseLayout = true)`에서는 Compose 목록의 시작점을 UIKit의 아래쪽에 대응시킨다. 전체 높이를 재계산하면 아래쪽 경계까지의 거리를 유지해 현재 항목이 밀리지 않게 한다.
+  - `LazyColumn(reverseLayout = true)`에서는 Compose 목록의 시작점을 UIKit의 아래쪽에 대응시킨다. 전체 높이를 재계산하면 아래쪽 경계까지의 거리를 유지해 현재 항목이 밀리지 않게 한다. 상태 바를 탭하면 Compose가 마지막 항목의 위쪽 끝까지 이동하고 proxy가 그 위치를 따라간다.
   - Compose 쪽 사용자 스크롤은 반드시 꺼야 한다(`NativeScroll.userScrollEnabled`).
     - 켜 두면 Compose의 드래그 감지가 터치를 가져가 proxy pan이 시작되지 않는다.
     - 그러면 바는 Compose 스크롤을 따라 접히지만(프로그램 이동), 맨 위로 돌아와도 큰 타이틀이 다시 펼쳐지지 않는다. 2026-11-14 Hotpot의 라이선스 목록과 설정 화면에서 발견했다.
@@ -674,6 +674,7 @@ ViewModel은 저장하지 않는다(Android도 프로세스가 죽으면 잃는�
 | 2026-11-24 | 하단 탭 바는 push 시작 시 페이드아웃하고 pop이 완료되면 페이드인한다. | 상세 화면을 닫는 동안 탭 바를 숨겨 두므로 뒤로 스와이프를 취소해도 탭 바가 드러나지 않는다. |
 | 2026-11-15 | 이전 Maven 좌표의 artifactId를 `navigation`으로 정했다. | 기존 릴리스는 이 좌표를 유지한다. [Navite 마이그레이션](../README_ko.md#navite-migration) |
 | 2026-11-24 | 브랜드는 Navite, 저장소와 Gradle 프로젝트 식별자는 `navite`, Kotlin 패키지는 `zone.ien.navite`, Maven 좌표는 `zone.ien.navite:navite`로 정한다. | Navigation과 Native를 결합한 이름으로, 공통 Kotlin 내비게이션과 플랫폼의 실제 네이티브 UI를 연결한다는 목적을 드러낸다. |
+| 2026-12-01 | 역방향 목록에서 상태 바를 탭하면 Compose가 실제 위쪽 끝까지 이동한다. | UIKit에서 임시 높이로 상단 이동을 시작하면 높이 재계산에 따른 offset 보정이 진행 중인 애니메이션을 중단한다(6.5장). |
 
 ## 9. Git과 배포
 

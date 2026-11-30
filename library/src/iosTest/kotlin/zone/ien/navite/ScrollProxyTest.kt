@@ -139,6 +139,46 @@ class ScrollProxyTest {
 
     @OptIn(ExperimentalTestApi::class)
     @Test
+    fun statusBarScrollReachesThePhysicalTopOfALongReversedList() = runComposeUiTest {
+        val proxy = ScrollProxy()
+        val state = LazyListState()
+        val itemCount = 80
+        runOnUiThread {
+            proxy.scrollView.setFrame(CGRectMake(0.0, 0.0, 320.0, 300.0))
+        }
+        setContent {
+            CompositionLocalProvider(LocalNativeScrollHost provides proxy) {
+                val scroll = rememberNativeScroll(state)
+                LazyColumn(
+                    modifier = Modifier.size(320.dp, 300.dp),
+                    state = state,
+                    reverseLayout = true,
+                    userScrollEnabled = scroll.userScrollEnabled,
+                ) {
+                    items(itemCount) { index ->
+                        Box(Modifier.height(if (index == itemCount - 1) 640.dp else 56.dp))
+                    }
+                }
+            }
+        }
+
+        runOnIdle {
+            assertTrue(state.canScrollForward)
+            assertTrue(proxy.scrollView.contentOffset.useContents { y } > 0.0)
+            val delegate = assertNotNull(proxy.scrollView.delegate)
+            val useNativeAnimation = delegate.scrollViewShouldScrollToTop(proxy.scrollView)
+            assertFalse(useNativeAnimation, "임시 높이를 대상으로 UIKit 애니메이션을 시작하면 안 됩니다.")
+        }
+
+        runOnIdle {
+            assertFalse(state.canScrollForward, "뷰포트보다 긴 마지막 항목의 위쪽 끝에 도달해야 합니다.")
+            assertEquals(itemCount - 1, state.firstVisibleItemIndex)
+            assertEquals(0.0, proxy.scrollView.contentOffset.useContents { y }, 1.0)
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
     fun sharedContentMovesWithoutPerScreenModifierAndKeepsBottomBarFixed() = runComposeUiTest {
         val proxy = ScrollProxy()
         runOnUiThread {
