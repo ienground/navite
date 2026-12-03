@@ -19,6 +19,8 @@ jobs:
           # Unqualified task names run in every module that has them (library + example/shared)
           - target: iosSimulatorArm64Test
             os: macos-latest
+          - target: ':library:macosArm64Test'
+            os: macos-latest
           - target: jvmTest
             os: ubuntu-latest
           - target: testAndroidHostTest
