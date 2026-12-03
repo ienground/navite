@@ -16,6 +16,7 @@ kotlin {
     jvmToolchain(17)
 
     jvm()
+    macosArm64()
 
     android {
         namespace = "zone.ien.navite"
@@ -53,6 +54,10 @@ kotlin {
     }
 
     sourceSets {
+        macosArm64Main {
+            kotlin.srcDir("src/jvmMain/kotlin")
+        }
+
         commonMain.dependencies {
             // Public API exposes @Composable functions, foundation scroll states and Navigation 3 entries
             api(libs.compose.runtime)
