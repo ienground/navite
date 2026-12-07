@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.UIKitInteropInteractionMode
 import androidx.compose.ui.viewinterop.UIKitInteropProperties
+import androidx.compose.ui.viewinterop.UIKitInteropSafeAreaInsetsPolicy
 import androidx.compose.ui.viewinterop.UIKitView
 import kotlinx.cinterop.CValue
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -94,6 +95,7 @@ internal object UIKitFloatingActionButton : NativeFloatingActionButtonHost {
                 interactionMode = UIKitInteropInteractionMode.NonCooperative,
                 isNativeAccessibilityEnabled = true,
                 placedAsOverlay = true,
+                safeAreaInsetsPolicy = UIKitInteropSafeAreaInsetsPolicy.Automatic,
             ),
         )
     }

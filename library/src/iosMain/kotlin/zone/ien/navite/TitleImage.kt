@@ -3,6 +3,7 @@ package zone.ien.navite
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Canvas
@@ -11,6 +12,7 @@ import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.registerSkikoComposeImplementation
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.navigation3.runtime.NavEntry
@@ -68,13 +70,14 @@ internal fun rememberTitleImages(entries: List<NavEntry<*>>): Map<Any, UIImage> 
 private const val TITLE_IMAGE_HEIGHT = 28f
 
 /** Painter를 비율을 유지한 UIKit 이미지로 변환한다. 바 버튼은 [maxWidth]로 크기를 제한한다. */
-@OptIn(ExperimentalForeignApi::class)
+@OptIn(ExperimentalForeignApi::class, InternalComposeUiApi::class)
 internal fun renderNativeImage(
     painter: Painter,
     density: Density,
     height: Float,
     maxWidth: Float = Float.POSITIVE_INFINITY,
 ): UIImage? {
+    registerSkikoComposeImplementation()
     val intrinsic = painter.intrinsicSize
     val known = intrinsic.isSpecified && intrinsic.width.isFinite() && intrinsic.height.isFinite() &&
         intrinsic.width > 0f && intrinsic.height > 0f
