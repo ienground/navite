@@ -578,7 +578,7 @@ class StackCoordinatorTest {
         window.makeKeyAndVisible()
         try {
             val root = assertIs<ComposeScreenController>(navigation.viewControllers.first())
-            val cachedSnapshot = if (native) null else {
+            val pushSnapshot = if (native) null else {
                 awaitUIKit("홈 화면이 테스트 윈도에 나타나야 합니다.") { root.viewIfLoaded?.window == window }
                 stack.update(listOf(home), onBack = {}, shared = shared)
                 awaitUIKit("공유 화면 push 중 탭 바 스냅샷이 있어야 합니다.") { root.tabBarSnapshot() != null }
@@ -595,9 +595,9 @@ class StackCoordinatorTest {
 
             awaitUIKit("pop 중 돌아오는 화면에 탭 바 스냅샷이 있어야 합니다.") {
                 navigation.transitionCoordinator != null && detail.viewIfLoaded?.window == window &&
-                    root.tabBarSnapshot() != null && tabs.tabBarHidden
+                    detail.viewIfLoaded?.hidden == false && root.tabBarSnapshot() != null && tabs.tabBarHidden
             }
-            if (cachedSnapshot != null) assertEquals(cachedSnapshot, root.tabBarSnapshot())
+            if (pushSnapshot != null) assertNotSame(pushSnapshot, root.tabBarSnapshot())
             val bottomDuringPop = root.view.safeAreaInsets.useContents { bottom }
             awaitUIKit("pop 완료 후 네이티브 탭 바가 스냅샷을 대체해야 합니다.") {
                 navigation.transitionCoordinator == null && root.tabBarSnapshot() == null &&

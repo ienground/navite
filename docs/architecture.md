@@ -161,7 +161,7 @@ iOS 내비게이션은 **UIKit `UITabBarController`와 탭마다 하나씩 둔 `
 
 **UIKit 구현 지침**
 - 화면은 엔트리마다 `ComposeUIViewController`를 하나씩 두고, 엔트리 고유 키와 컨트롤러를 매핑해 재사용한다.
-- 상세 화면의 탭 바 숨김은 `UITabBarController.setTabBarHidden(_:animated:)`로 처리한다. 하단 탭 바는 전환 동안 UIKit에서 숨기고, 탭이 있는 화면에 스냅샷을 붙인다. push하면 상세 화면이 탭 바도 함께 덮고, pop하면 이전 화면과 탭 바가 함께 드러난다. 표시된 탭 바 영역은 윈도 합성 결과에서 캡처하고 같은 크기로 돌아올 때 재사용한다. 스냅샷이 붙은 화면의 하단 안전 영역은 `additionalSafeAreaInsets`로 유지하며, 전환이 끝나면 표시 중인 화면에 맞춰 UIKit 탭 바와 안전 영역을 복원한다. iPad의 상단 탭 바는 UIKit 표시 애니메이션을 사용한다.
+- 상세 화면의 탭 바 숨김은 `UITabBarController.setTabBarHidden(_:animated:)`로 처리한다. 하단 탭 바는 전환 동안 UIKit에서 숨기고, 탭이 있는 화면에 스냅샷을 붙인다. push하면 상세 화면이 탭 바도 함께 덮고, pop하면 이전 화면과 탭 바가 함께 드러난다. 윈도에서 탭 바가 차지하는 영역만 캡처한다. pop에서는 나가는 화면을 캡처하는 동안만 가려서 돌아오는 화면의 현재 콘텐츠 위에 합성된 탭 바를 가져온다. 스냅샷이 붙은 화면의 하단 안전 영역은 `additionalSafeAreaInsets`로 유지하며, 전환이 끝나면 표시 중인 화면에 맞춰 UIKit 탭 바와 안전 영역을 복원한다. iPad의 상단 탭 바는 UIKit 표시 애니메이션을 사용한다.
 - 타이틀은 `navigationItem.title`, toolbar는 `navigationItem`의 bar button item 또는 `toolbarItems`로 구성한다. 버튼 동작은 selector 대신 `UIAction` 클로저로 연결한다.
 - 네이티브에서 시작된 pop(뒤로 버튼, 스와이프)은 `UINavigationControllerDelegate`의 `navigationController(_:didShow:animated:)`에서 감지한다. 인터랙티브 전환은 `transitionCoordinator`로 완료 여부를 확인한다.
 - 최소 지원 버전이 18.2이므로 iOS 18에서 추가된 UIKit API(`UITab`, `UITabGroup`, `UITabBarController.tabs`)는 쓸 수 있다.
@@ -677,6 +677,7 @@ ViewModel은 저장하지 않는다(Android도 프로세스가 죽으면 잃는�
 | 2026-12-01 | 역방향 목록에서 상태 바를 탭하면 Compose가 실제 위쪽 끝까지 이동한다. | UIKit에서 임시 높이로 상단 이동을 시작하면 높이 재계산에 따른 offset 보정이 진행 중인 애니메이션을 중단한다(6.5장). |
 | 2026-12-07 | 하단 탭 바 스냅샷을 탭이 있는 화면과 함께 전환한다. | pop 완료 뒤 탭 바를 표시하면 돌아온 화면의 하단 여백이 바뀌어 FAB가 이동한다. 탭 화면은 push 중 탭 바 여백을 유지하고 pop 시작 시 이를 복원한다. 상세 화면의 탭 바 없는 여백은 화면이 스택에서 빠진 뒤 전환이 끝날 때까지 유지한다. |
 | 2026-12-07 | 하단 탭 바 스냅샷이 전환되는 동안 `setTabBarHidden`으로 UIKit 탭 바를 숨긴다. | 투명도만으로 가리던 구현에서 전환 중 화면 위의 탭 바와 이전 화면의 스냅샷이 겹쳤다. 탭 화면의 하단 여백은 해당 컨트롤러의 안전 영역으로 유지한다. |
+| 2026-12-07 | 하단 탭 바 스냅샷은 전환마다 만들고 실제 바 영역으로 자른다. | push에서 캡처한 윈도에는 당시의 화면 콘텐츠도 들어간다. pop에서 돌아오는 화면을 배경으로 다시 합성하면 그사이 갱신된 콘텐츠와 탭 항목을 전환에 반영할 수 있다. |
 
 ## 9. Git과 배포
 
