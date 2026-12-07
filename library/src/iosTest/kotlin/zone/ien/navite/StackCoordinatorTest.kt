@@ -19,7 +19,9 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
 import androidx.navigation3.runtime.NavEntry
+import platform.UIKit.UITabBar
 import platform.UIKit.UITabBarController
+import platform.UIKit.UITabBarItem
 import platform.UIKit.UIBarButtonItem
 import platform.UIKit.UINavigationController
 import platform.UIKit.UIView
@@ -381,6 +383,11 @@ class StackCoordinatorTest {
         }
     }
 
+    private fun UIViewController.transitionTabBar(): UITabBar? {
+        val viewport = (childViewControllers.singleOrNull() as? UIViewController)?.viewIfLoaded
+        return viewport?.subviews?.filterIsInstance<UITabBar>()?.singleOrNull()
+    }
+
     @OptIn(ExperimentalForeignApi::class)
     @Test
     fun pushAnimatesNavigationBarHidingAndPopRestoresVisibility() {
@@ -556,12 +563,12 @@ class StackCoordinatorTest {
     }
 
     @Test
-    fun sharedPopRestoresTabBarAfterTheTransition() {
+    fun sharedPopShowsAllTabsWithTheReturningScreen() {
         assertTabBarReturnsDuringPop(native = false)
     }
 
     @Test
-    fun nativePopRestoresTabBarAfterTheTransition() {
+    fun nativePopShowsAllTabsWithTheReturningScreen() {
         assertTabBarReturnsDuringPop(native = true)
     }
 
@@ -574,7 +581,13 @@ class StackCoordinatorTest {
     private fun assertTabBarReturnsDuringPop(native: Boolean, startsOnDetail: Boolean = false) {
         val (stack, navigation) = coordinator()
         val tabs = UITabBarController()
-        tabs.setViewControllers(listOf(navigation), animated = false)
+        val titles = listOf("Timer", "Sauces", "Settings")
+        val controllers = listOf(UIViewController(), navigation, UIViewController())
+        controllers.forEachIndexed { index, controller ->
+            controller.tabBarItem = UITabBarItem(titles[index], null, null)
+        }
+        tabs.setViewControllers(controllers, animated = false)
+        tabs.selectedViewController = navigation
         val home = entry("home")
         val shared = listOf(entry("settings"))
         stack.update(listOf(home), onBack = {}, shared = if (startsOnDetail) shared else emptyList(), animated = false)
@@ -599,17 +612,23 @@ class StackCoordinatorTest {
 
             if (visibleBottom != null) {
                 awaitUIKit("pop 중에도 돌아오는 화면의 하단 여백을 유지해야 합니다.") {
-                    navigation.transitionCoordinator != null && tabs.tabBarHidden &&
+                    navigation.transitionCoordinator != null && tabs.tabBarHidden && root.transitionTabBar() != null &&
                         kotlin.math.abs(root.view.safeAreaInsets.useContents { bottom } - visibleBottom) <= 0.5
                 }
             } else {
                 NSRunLoop.mainRunLoop.runUntilDate(NSDate.dateWithTimeIntervalSinceNow(0.02))
                 assertNotNull(navigation.transitionCoordinator)
             }
-            assertNull(root.tabBarSnapshot())
+            val preview = root.transitionTabBar()
+            if (!startsOnDetail) {
+                val items = assertNotNull(preview).items.orEmpty().filterIsInstance<UITabBarItem>()
+                assertEquals(titles, items.map { it.title })
+                assertEquals("Sauces", preview.selectedItem?.title)
+            }
             assertEquals(false, detail.viewIfLoaded?.hidden)
             awaitUIKit("pop 완료 후 실제 탭 바가 표시되어야 합니다.") {
-                navigation.transitionCoordinator == null && !tabs.tabBarHidden && tabs.tabBar.alpha == 1.0
+                navigation.transitionCoordinator == null && !tabs.tabBarHidden && tabs.tabBar.alpha == 1.0 &&
+                    root.transitionTabBar() == null
             }
             if (visibleBottom != null) {
                 assertEquals(visibleBottom, root.view.safeAreaInsets.useContents { bottom }, 0.5)

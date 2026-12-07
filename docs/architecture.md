@@ -161,7 +161,7 @@ iOS 내비게이션은 **UIKit `UITabBarController`와 탭마다 하나씩 둔 `
 
 **UIKit 구현 지침**
 - 화면은 엔트리마다 `ComposeUIViewController`를 하나씩 두고, 엔트리 고유 키와 컨트롤러를 매핑해 재사용한다.
-- 상세 화면의 탭 바 숨김은 `UITabBarController.setTabBarHidden(_:animated:)`로 처리한다. 하단 탭 바는 상세 화면을 열 때 숨기고 복귀 전환이 완료되면 복원한다. 탭이 보이는 화면의 하단 안전 영역은 `additionalSafeAreaInsets`로 전환 중 유지한다. 전환을 취소하면 현재 화면에 맞춰 탭 바 표시 상태를 복원한다. iPad의 상단 탭 바는 UIKit 표시 애니메이션을 사용한다.
+- 상세 화면의 탭 바 숨김은 `UITabBarController.setTabBarHidden(_:animated:)`로 처리한다. 하단 탭 바는 상세 화면을 열 때 숨긴다. 복귀 중에는 현재 UIKit 탭 항목으로 만든 비대화형 탭 바를 이전 화면에 붙이고, 전환을 마치면 실제 탭 바로 교체한다. 탭이 보이는 화면의 하단 안전 영역은 `additionalSafeAreaInsets`로 전환 중 유지한다. 전환을 취소하면 현재 화면에 맞춰 탭 바 표시 상태를 복원한다. iPad의 상단 탭 바는 UIKit 표시 애니메이션을 사용한다.
 - 타이틀은 `navigationItem.title`, toolbar는 `navigationItem`의 bar button item 또는 `toolbarItems`로 구성한다. 버튼 동작은 selector 대신 `UIAction` 클로저로 연결한다.
 - 네이티브에서 시작된 pop(뒤로 버튼, 스와이프)은 `UINavigationControllerDelegate`의 `navigationController(_:didShow:animated:)`에서 감지한다. 인터랙티브 전환은 `transitionCoordinator`로 완료 여부를 확인한다.
 - 최소 지원 버전이 18.2이므로 iOS 18에서 추가된 UIKit API(`UITab`, `UITabGroup`, `UITabBarController.tabs`)는 쓸 수 있다.
@@ -677,7 +677,7 @@ ViewModel은 저장하지 않는다(Android도 프로세스가 죽으면 잃는�
 | 2026-12-01 | 역방향 목록에서 상태 바를 탭하면 Compose가 실제 위쪽 끝까지 이동한다. | UIKit에서 임시 높이로 상단 이동을 시작하면 높이 재계산에 따른 offset 보정이 진행 중인 애니메이션을 중단한다(6.5장). |
 | 2026-12-07 | 하단 탭 바 스냅샷을 탭이 있는 화면과 함께 전환한다. | pop 완료 뒤 탭 바를 표시하면 돌아온 화면의 하단 여백이 바뀌어 FAB가 이동한다. 탭 화면은 push 중 탭 바 여백을 유지하고 pop 시작 시 이를 복원한다. 상세 화면의 탭 바 없는 여백은 화면이 스택에서 빠진 뒤 전환이 끝날 때까지 유지한다. |
 | 2026-12-07 | 하단 탭 바 스냅샷이 전환되는 동안 `setTabBarHidden`으로 UIKit 탭 바를 숨긴다. | 투명도만으로 가리던 구현에서 전환 중 화면 위의 탭 바와 이전 화면의 스냅샷이 겹쳤다. 탭 화면의 하단 여백은 해당 컨트롤러의 안전 영역으로 유지한다. |
-| 2026-12-07 | 하단 탭 바의 이미지를 만들지 않고 복귀 완료 후 실제 UIKit 탭 바를 표시한다. | 윈도 캡처는 화면의 버튼을 포함하고, 탭 바 자체를 캡처하면 UIKit의 비선택 탭이 빠질 수 있다. 하단 안전 영역만 유지하면 상세 화면과 복귀 화면의 배치를 안정적으로 유지할 수 있다. |
+| 2026-12-07 | 복귀 화면에 UIKit 탭 항목으로 만든 전환용 탭 바를 붙인다. | 윈도 캡처는 화면의 버튼을 포함하고, 탭 바 자체를 캡처하면 UIKit의 비선택 탭이 빠질 수 있다. 탭 항목을 다시 표시하면 화면의 콘텐츠를 복제하지 않고 전체 항목을 복귀 화면과 함께 이동할 수 있다. |
 
 ## 9. Git과 배포
 
@@ -688,7 +688,7 @@ ViewModel은 저장하지 않는다(Android도 프로세스가 죽으면 잃는�
 - 현재 버전은 `gradle/libs.versions.toml`의 `lib-version-name`에서 관리한다. Navite의 첫 배포에는 새 좌표와 사용하지 않은 릴리스 태그를 사용한다.
 - `publish.yml`은 GitHub Release·프리릴리스 공개(`published`) 시 같은 커밋의 CI 전체를 실행하고, 통과하면 `:library`를 서명해 Maven Central에 업로드·자동 공개한다. 태그는 `v<lib-version-name>`과 일치해야 한다.
 - 배포 Secret 이름은 compose-hig와 같은 `SONATYPE_USERNAME`, `SONATYPE_PASSWORD`, `GPG_KEY`, `GPG_PASSWORD`다. 실제 Secret 값은 변경하지 않는다. 로컬 Maven 배포는 서명 없이 실행한다.
-- GitHub에서 저장소를 `ienground/navite`로 변경한 뒤 로컬 `origin` URL을 `https://github.com/ienground/navite.git`로 갱신한다. 외부 연동에 저장소 URL을 직접 설정한 경우 함께 갱신한다. [GitHub 저장소 이름 변경](https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository)
+- GitHub 저장소는 `ienground/navite`이며 로컬 `origin` URL은 `https://github.com/ienground/navite.git`이다. 외부 연동에 저장소 URL을 직접 설정한 경우 함께 갱신한다. [GitHub 저장소 이름 변경](https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository)
 - 첫 Maven Central 릴리스 전에 Central Portal의 배포 계정에 `zone.ien.navite` 권한이 있는지 확인한다. 필요한 경우 네임스페이스를 등록하고 검증한다. 릴리스에는 [Navite 마이그레이션 안내](../README_ko.md#navite-migration)를 연결한다. [Central Portal 네임스페이스 등록](https://central.sonatype.org/register/namespace/)
 
 ## 10. 참고 자료
