@@ -148,7 +148,10 @@ internal class StackCoordinator(
             is StackUpdate.Replace -> navigationController.setViewControllers(next.map { it.controller }, animated)
             is StackUpdate.None -> Unit
         }
-        next.last().controller.updateTabBarVisibility(animated, onlyIfSelected = true)
+        // During a real transition, viewWillAppear applies the tab bar after UIKit's setup.
+        if (!animated || navigationController.transitionCoordinator == null) {
+            next.last().controller.updateTabBarVisibility(animated, onlyIfSelected = true)
+        }
         retire(removed)
         updateBackActions()
     }

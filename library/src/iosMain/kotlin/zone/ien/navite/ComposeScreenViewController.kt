@@ -24,14 +24,22 @@ import androidx.navigation3.runtime.NavEntry
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.useContents
+import platform.CoreGraphics.CGRectMake
+import platform.CoreGraphics.CGSizeMake
 import platform.UIKit.NSDirectionalRectEdgeAll
+import platform.UIKit.UIEdgeInsetsMake
+import platform.UIKit.UIGraphicsImageRenderer
+import platform.UIKit.UIImageView
 import platform.UIKit.UINavigationItemLargeTitleDisplayMode
+import platform.UIKit.UITransitionContextFromViewControllerKey
 import platform.UIKit.UITransitionContextToViewControllerKey
 import platform.UIKit.UIUserInterfaceIdiomPad
 import platform.UIKit.UIUserInterfaceSizeClassRegular
 import platform.UIKit.UIView
 import platform.UIKit.UIViewController
+import platform.UIKit.accessibilityElementsHidden
 import platform.UIKit.addChildViewController
+import platform.UIKit.additionalSafeAreaInsets
 import platform.UIKit.didMoveToParentViewController
 import platform.UIKit.hidesBottomBarWhenPushed
 import platform.UIKit.navigationController
@@ -74,6 +82,7 @@ internal class ComposeScreenController(
     var hidesNavigationBar by mutableStateOf<Boolean?>(null)
 
     private var bottomInsetWithoutTabBar by mutableStateOf<Double?>(null)
+    private var outgoingTabBarSnapshot: TabBarSnapshot? = null
 
     private fun tabBarHiddenForScreen(controllers: List<*>): Boolean {
         val index = controllers.indexOf(this)
@@ -84,10 +93,12 @@ internal class ComposeScreenController(
     }
 
     private fun updateBottomInset() {
-        val controllers = navigationController?.viewControllers
+        val controllers = navigationController?.viewControllers ?: return
+        // UIKit removes the outgoing controller from the stack before an animated pop ends.
+        if (this !in controllers) return
         val tabs = tabBarController
         bottomInsetWithoutTabBar =
-            if (tabs != null && controllers != null && tabBarHiddenForScreen(controllers)) {
+            if (tabs != null && tabBarHiddenForScreen(controllers)) {
                 val window = viewIfLoaded?.window ?: tabs.viewIfLoaded?.window
                 window?.safeAreaInsets?.useContents { bottom }
             } else {
@@ -156,39 +167,107 @@ internal class ComposeScreenController(
                 return
             }
             val tabBar = tabs.tabBar
-            val visibleAlpha = tabBar.alpha.takeIf { it > 0.0 } ?: 1.0
-            val queued = transition.animateAlongsideTransitionInView(
-                view = tabBar,
-                animation = if (hidden) {
-                    { tabBar.alpha = 0.0 }
-                } else {
-                    null
+            val tabBarScreen = if (hidden) {
+                transition.viewControllerForKey(UITransitionContextFromViewControllerKey) as? ComposeScreenController
+            } else {
+                this
+            }
+            val originalInsets = tabBarScreen?.additionalSafeAreaInsets
+            var snapshot: UIView? = null
+            val queued = transition.animateAlongsideTransition(
+                animation = {
+                    UIView.performWithoutAnimation {
+                        val viewport = tabBarScreen?.proxy?.pinnedView
+                        val viewportSize = navigation.view.bounds.useContents { size.width to size.height }
+                        var visibleBottomInset: Double? = null
+                        if (viewport != null) {
+                            val cached = tabBarScreen.outgoingTabBarSnapshot?.takeIf { !hidden && it.viewportSize == viewportSize }
+                            val captured = cached ?: run {
+                                if (!hidden) {
+                                    tabs.setTabBarHidden(false, animated = false)
+                                    tabs.view.layoutIfNeeded()
+                                }
+                                val image = tabBar.renderSnapshot(includeBackdrop = hidden)?.apply {
+                                    // The Compose viewport fills the stationary navigation view.
+                                    setFrame(tabBar.convertRect(tabBar.bounds, toView = navigation.view))
+                                }
+                                TabBarSnapshot(image, viewportSize, tabBarScreen.view.safeAreaInsets.useContents { bottom })
+                            }
+                            if (hidden) tabBarScreen.outgoingTabBarSnapshot = captured
+                            visibleBottomInset = captured.bottomInset
+                            snapshot = captured.image?.apply {
+                                userInteractionEnabled = false
+                                accessibilityElementsHidden = true
+                                viewport.addSubview(this)
+                            }
+                        }
+                        // UIKit owns the bar above the navigation stack. Keep it hidden while its
+                        // image sits inside the transitioning screen's view hierarchy.
+                        if (!tabs.tabBarHidden) tabs.setTabBarHidden(true, animated = false)
+                        tabs.view.layoutIfNeeded()
+                        if (visibleBottomInset != null && originalInsets != null && tabBarScreen != null) {
+                            val hiddenBottomInset = tabBarScreen.view.safeAreaInsets.useContents { bottom }
+                            val reserve = (visibleBottomInset - hiddenBottomInset).coerceAtLeast(0.0)
+                            tabBarScreen.additionalSafeAreaInsets = originalInsets.useContents {
+                                UIEdgeInsetsMake(top, left, bottom + reserve, right)
+                            }
+                        }
+                    }
                 },
                 completion = { context ->
                     tabBarTransitionPending = false
-                    val stillShowingDestination = context?.isCancelled() != true &&
-                        tabs.selectedViewController == navigation && navigation.topViewController == this
-                    val finalHidden = if (stillShowingDestination) tabBarHiddenForScreen(navigation.viewControllers) else null
-                    if (hidden) {
-                        if (finalHidden == true) tabs.setTabBarHidden(true, animated = false)
-                        tabBar.alpha = visibleAlpha
-                    } else if (finalHidden == false) {
-                        tabBar.alpha = 0.0
-                        tabs.setTabBarHidden(false, animated = false)
-                        tabBar.alpha = 0.0
-                        UIView.animateWithDuration(duration = 0.18, animations = { tabBar.alpha = visibleAlpha })
+                    UIView.performWithoutAnimation {
+                        if (tabs.selectedViewController == navigation) {
+                            val top = navigation.topViewController as? ComposeScreenController
+                            val finalHidden = if (context?.isCancelled() == true) !hidden else
+                                top?.tabBarHiddenForScreen(navigation.viewControllers) ?: hidden
+                            tabs.setTabBarHidden(finalHidden, animated = false)
+                        }
+                        if (tabBarScreen != null && originalInsets != null) {
+                            tabBarScreen.additionalSafeAreaInsets = originalInsets
+                        }
+                        snapshot?.removeFromSuperview()
+                        if (tabs.selectedViewController == navigation && !tabs.tabBarHidden) {
+                            tabBarScreen?.outgoingTabBarSnapshot = null
+                        }
                     }
                 },
             )
             if (queued) return
             tabBarTransitionPending = false
-            tabBar.alpha = visibleAlpha
         }
         if (tabs.tabBarHidden != hidden) tabs.setTabBarHidden(hidden, animated && (usesTopTabBar || !hidden))
     }
 
     private var tabBarTransitionPending = false
     private var appearance = 0L
+
+    private class TabBarSnapshot(
+        val image: UIImageView?,
+        val viewportSize: Pair<Double, Double>,
+        val bottomInset: Double,
+    )
+
+    private fun UIView.renderSnapshot(includeBackdrop: Boolean = false): UIImageView? {
+        // Capture synchronously before hiding the real bar in this transaction.
+        val snapshotBounds = bounds
+        val snapshotSize = snapshotBounds.useContents {
+            if (size.width <= 0.0 || size.height <= 0.0) return null
+            CGSizeMake(size.width, size.height)
+        }
+        val backdrop = window?.takeIf { includeBackdrop }
+        val image = UIGraphicsImageRenderer(size = snapshotSize).imageWithActions {
+            if (backdrop == null) {
+                drawViewHierarchyInRect(snapshotBounds, afterScreenUpdates = true)
+            } else {
+                // The window composites the tab bar's glass and unselected items over its background.
+                val (left, top) = convertRect(snapshotBounds, toView = backdrop).useContents { origin.x to origin.y }
+                val destination = backdrop.bounds.useContents { CGRectMake(-left, -top, size.width, size.height) }
+                backdrop.drawViewHierarchyInRect(destination, afterScreenUpdates = false)
+            }
+        }
+        return UIImageView(image = image)
+    }
 
     private val composeController = ComposeUIViewController {
         val platformInsets = LocalPlatformWindowInsets.current
@@ -274,7 +353,7 @@ internal class ComposeScreenController(
     }
 }
 
-// 탭 바가 페이드되는 동안 나가는 화면은 탭 바 여백을 유지한다.
+// 상세 화면은 전환 중에도 탭 바를 제외한 하단 여백을 사용한다.
 @OptIn(InternalComposeUiApi::class)
 private class ScreenWindowInsets(
     delegate: PlatformWindowInsets,

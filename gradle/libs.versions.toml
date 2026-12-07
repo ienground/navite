@@ -1,23 +1,24 @@
 [versions]
 # Keep agp (and the Gradle wrapper) within the range fully supported by the Kotlin Gradle plugin:
 # https://kotlinlang.org/docs/multiplatform/multiplatform-compatibility-guide.html#version-compatibility
-# Kotlin 2.4.20–2.4.21 → AGP 8.5.2–9.3.1, Gradle 7.6.3–9.7.0
-agp = "9.3.1"
-kotlin = "2.4.21"
-composeMultiplatform = "1.12.2"
+# Kotlin 2.5.0 → AGP 8.8.2–9.4.1, Gradle 8.14–9.8.1
+agp = "9.4.1"
+kotlin = "2.5.0"
+composeMultiplatform = "1.13.0"
 vanniktechMavenPublish = "0.37.0"
 
 android-compileSdk = "37"
+android-compileSdkMinor = "1"
 android-minSdk = "29"
 android-targetSdk = "37"
-lib-version-name = "1.0.0-alpha07"
+lib-version-name = "1.0.0-alpha09"
 
 androidx-activity = "1.13.0"
 androidx-lifecycle = "2.11.0"
-compose-material3 = "1.12.0-alpha03"
+compose-material3 = "1.13.0"
 kotlinx-coroutines = "1.11.0"
 # Navigation 3: runtime is published by Google for all KMP targets, UI by JetBrains
-navigation3-runtime = "1.2.1"
+navigation3-runtime = "1.2.2"
 navigation3-ui = "1.2.0"
 androidx-savedstate = "1.4.0"
 androidx-navigationevent = "1.1.0"
