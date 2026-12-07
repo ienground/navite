@@ -19,7 +19,9 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
 import androidx.navigation3.runtime.NavEntry
+import platform.UIKit.UITabBar
 import platform.UIKit.UITabBarController
+import platform.UIKit.UITabBarItem
 import platform.UIKit.UIBarButtonItem
 import platform.UIKit.UINavigationController
 import platform.UIKit.UIView
@@ -381,6 +383,11 @@ class StackCoordinatorTest {
         }
     }
 
+    private fun UIViewController.transitionTabBar(): UITabBar? {
+        val viewport = (childViewControllers.singleOrNull() as? UIViewController)?.viewIfLoaded
+        return viewport?.subviews?.filterIsInstance<UITabBar>()?.singleOrNull()
+    }
+
     @OptIn(ExperimentalForeignApi::class)
     @Test
     fun pushAnimatesNavigationBarHidingAndPopRestoresVisibility() {
@@ -519,7 +526,7 @@ class StackCoordinatorTest {
 
     @OptIn(ExperimentalForeignApi::class)
     @Test
-    fun sharedPushCoversTabBarWithTheOutgoingScreen() {
+    fun sharedPushHidesTabBarAndKeepsOutgoingScreenInsets() {
         val (stack, navigation) = coordinator()
         val tabs = UITabBarController()
         tabs.setViewControllers(listOf(navigation), animated = false)
@@ -540,10 +547,10 @@ class StackCoordinatorTest {
                 shared = listOf(entry("detail")),
             )
             assertNotNull(navigation.transitionCoordinator, "화면에 연결된 UIKit push가 시작되어야 합니다.")
-            awaitUIKit("push 중 탭 바가 나가는 화면과 함께 움직여야 합니다.") {
-                navigation.transitionCoordinator != null && root.tabBarSnapshot() != null &&
-                    tabs.tabBarHidden
+            awaitUIKit("push가 끝나기 전에 탭 바가 숨겨져야 합니다.") {
+                navigation.transitionCoordinator != null && tabs.tabBarHidden
             }
+            assertNull(root.tabBarSnapshot())
             assertEquals(bottomBeforePush, root.view.safeAreaInsets.useContents { bottom }, 0.5)
             awaitUIKit("push 완료 후 탭 바가 숨겨지고 스냅샷이 정리되어야 합니다.") {
                 navigation.transitionCoordinator == null && tabs.tabBarHidden && root.tabBarSnapshot() == null
@@ -556,54 +563,76 @@ class StackCoordinatorTest {
     }
 
     @Test
-    fun sharedPopRevealsTabBarWithTheReturningScreen() {
+    fun sharedPopShowsAllTabsWithTheReturningScreen() {
         assertTabBarReturnsDuringPop(native = false)
     }
 
     @Test
-    fun nativePopRevealsTabBarWithTheReturningScreen() {
+    fun nativePopShowsAllTabsWithTheReturningScreen() {
         assertTabBarReturnsDuringPop(native = true)
     }
 
+    @Test
+    fun nativePopWithoutPriorInsetsRestoresTheTabBar() {
+        assertTabBarReturnsDuringPop(native = true, startsOnDetail = true)
+    }
+
     @OptIn(ExperimentalForeignApi::class)
-    private fun assertTabBarReturnsDuringPop(native: Boolean) {
+    private fun assertTabBarReturnsDuringPop(native: Boolean, startsOnDetail: Boolean = false) {
         val (stack, navigation) = coordinator()
         val tabs = UITabBarController()
-        tabs.setViewControllers(listOf(navigation), animated = false)
+        val titles = listOf("Timer", "Sauces", "Settings")
+        val controllers = listOf(UIViewController(), navigation, UIViewController())
+        controllers.forEachIndexed { index, controller ->
+            controller.tabBarItem = UITabBarItem(titles[index], null, null)
+        }
+        tabs.setViewControllers(controllers, animated = false)
+        tabs.selectedViewController = navigation
         val home = entry("home")
         val shared = listOf(entry("settings"))
-        stack.update(listOf(home), onBack = {}, shared = if (native) shared else emptyList(), animated = false)
+        stack.update(listOf(home), onBack = {}, shared = if (startsOnDetail) shared else emptyList(), animated = false)
         val window = UIWindow(frame = UIScreen.mainScreen.bounds)
         window.rootViewController = tabs
         window.makeKeyAndVisible()
         try {
             val root = assertIs<ComposeScreenController>(navigation.viewControllers.first())
-            val pushSnapshot = if (native) null else {
+            var visibleBottom: Double? = null
+            if (!startsOnDetail) {
                 awaitUIKit("홈 화면이 테스트 윈도에 나타나야 합니다.") { root.viewIfLoaded?.window == window }
+                visibleBottom = root.view.safeAreaInsets.useContents { bottom }
                 stack.update(listOf(home), onBack = {}, shared = shared)
-                awaitUIKit("공유 화면 push 중 탭 바 스냅샷이 있어야 합니다.") { root.tabBarSnapshot() != null }
-                val snapshot = assertNotNull(root.tabBarSnapshot())
                 awaitUIKit("공유 화면 push가 끝나야 합니다.") { navigation.transitionCoordinator == null && tabs.tabBarHidden }
-                snapshot
             }
             val detail = assertNotNull(navigation.topViewController)
             awaitUIKit("상세 화면이 테스트 윈도에 나타나야 합니다.") { detail.viewIfLoaded?.window == window }
-            assertTrue(tabs.tabBarHidden)
+            assertTrue(tabs.tabBarHidden, "pop 시작 전에 탭 바가 숨겨져 있어야 합니다.")
             if (native) navigation.popViewControllerAnimated(true)
             else stack.update(listOf(home), onBack = {})
             assertNotNull(navigation.transitionCoordinator)
 
-            awaitUIKit("pop 중 돌아오는 화면에 탭 바 스냅샷이 있어야 합니다.") {
-                navigation.transitionCoordinator != null && detail.viewIfLoaded?.window == window &&
-                    detail.viewIfLoaded?.hidden == false && root.tabBarSnapshot() != null && tabs.tabBarHidden
+            if (visibleBottom != null) {
+                awaitUIKit("pop 중에도 돌아오는 화면의 하단 여백을 유지해야 합니다.") {
+                    navigation.transitionCoordinator != null && tabs.tabBarHidden && root.transitionTabBar() != null &&
+                        kotlin.math.abs(root.view.safeAreaInsets.useContents { bottom } - visibleBottom) <= 0.5
+                }
+            } else {
+                NSRunLoop.mainRunLoop.runUntilDate(NSDate.dateWithTimeIntervalSinceNow(0.02))
+                assertNotNull(navigation.transitionCoordinator)
             }
-            if (pushSnapshot != null) assertNotSame(pushSnapshot, root.tabBarSnapshot())
-            val bottomDuringPop = root.view.safeAreaInsets.useContents { bottom }
-            awaitUIKit("pop 완료 후 네이티브 탭 바가 스냅샷을 대체해야 합니다.") {
-                navigation.transitionCoordinator == null && root.tabBarSnapshot() == null &&
-                    !tabs.tabBarHidden && tabs.tabBar.alpha == 1.0
+            val preview = root.transitionTabBar()
+            if (!startsOnDetail) {
+                val items = assertNotNull(preview).items.orEmpty().filterIsInstance<UITabBarItem>()
+                assertEquals(titles, items.map { it.title })
+                assertEquals("Sauces", preview.selectedItem?.title)
             }
-            assertEquals(bottomDuringPop, root.view.safeAreaInsets.useContents { bottom }, 0.5)
+            assertEquals(false, detail.viewIfLoaded?.hidden)
+            awaitUIKit("pop 완료 후 실제 탭 바가 표시되어야 합니다.") {
+                navigation.transitionCoordinator == null && !tabs.tabBarHidden && tabs.tabBar.alpha == 1.0 &&
+                    root.transitionTabBar() == null
+            }
+            if (visibleBottom != null) {
+                assertEquals(visibleBottom, root.view.safeAreaInsets.useContents { bottom }, 0.5)
+            }
         } finally {
             window.hidden = true
             window.rootViewController = null
